@@ -13,8 +13,33 @@ import Combine
 
 // MARK: - Data Models
 
+/// A tip shared by the original poster to help other photographers
+struct LocationTip: Identifiable, Hashable {
+    let id: UUID
+    let authorName: String
+    let body: String
+    let createdAt: Date
+    let category: String?
+    
+    init(id: UUID = UUID(), authorName: String, body: String, createdAt: Date = Date(), category: String? = nil) {
+        self.id = id
+        self.authorName = authorName
+        self.body = body
+        self.createdAt = createdAt
+        self.category = category
+    }
+    
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+    
+    static func == (lhs: LocationTip, rhs: LocationTip) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
 struct PhotoLocation: Identifiable, Equatable, Hashable {
-    let id = UUID()
+    let id: UUID
     let name: String
     let subtitle: String
     let coordinate: CLLocationCoordinate2D
@@ -25,22 +50,51 @@ struct PhotoLocation: Identifiable, Equatable, Hashable {
     let entranceFee: EntranceFee
     let gearSuggestions: [String]
     let directions: DirectionsInfo
+    var tips: [LocationTip]
     
     var primaryPhoto: PhotoData? { photos.first }
     
-    enum Difficulty: String, Hashable {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        subtitle: String,
+        coordinate: CLLocationCoordinate2D,
+        photos: [PhotoData],
+        difficulty: Difficulty,
+        locationType: LocationType,
+        bestTime: BestTime,
+        entranceFee: EntranceFee,
+        gearSuggestions: [String],
+        directions: DirectionsInfo,
+        tips: [LocationTip] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.subtitle = subtitle
+        self.coordinate = coordinate
+        self.photos = photos
+        self.difficulty = difficulty
+        self.locationType = locationType
+        self.bestTime = bestTime
+        self.entranceFee = entranceFee
+        self.gearSuggestions = gearSuggestions
+        self.directions = directions
+        self.tips = tips
+    }
+    
+    enum Difficulty: String, Hashable, CaseIterable {
         case easy = "Easy"
         case moderate = "Moderate"
         case challenging = "Challenging"
     }
     
-    enum LocationType: String, Hashable {
+    enum LocationType: String, Hashable, CaseIterable {
         case publicLocation = "Public Location"
         case privateProperty = "Private Property"
         case permitRequired = "Permit Required"
     }
     
-    enum BestTime: String, Hashable {
+    enum BestTime: String, Hashable, CaseIterable {
         case anytime = "Anytime"
         case sunrise = "Sunrise"
         case sunset = "Sunset"
@@ -49,7 +103,7 @@ struct PhotoLocation: Identifiable, Equatable, Hashable {
         case night = "Night"
     }
     
-    enum EntranceFee: String, Hashable {
+    enum EntranceFee: String, Hashable, CaseIterable {
         case free = "Free Entrance"
         case paid = "Paid Entrance"
         case donation = "Donation Suggested"
@@ -127,10 +181,38 @@ struct DayForecast: Identifiable {
     }
 }
 
+// MARK: - Location Manager for User Location (PhotoMapView)
+
+class PhotoMapLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    @Published var userLocation: CLLocationCoordinate2D?
+    @Published var authorizationStatus: CLAuthorizationStatus = .notDetermined
+    
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.requestWhenInUseAuthorization()
+        manager.startUpdatingLocation()
+    }
+    
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        userLocation = locations.last?.coordinate
+    }
+    
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorizationStatus = manager.authorizationStatus
+        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+            manager.startUpdatingLocation()
+        }
+    }
+}
+
 // MARK: - Main Map View
 
 struct PhotoMapView: View {
     @StateObject private var viewModel = PhotoMapViewModel()
+    @StateObject private var locationManager = PhotoMapLocationManager()
     @State private var selectedLocation: PhotoLocation?
     @State private var showingDetail = false
     @State private var cameraPosition: MapCameraPosition = .region(
@@ -147,6 +229,9 @@ struct PhotoMapView: View {
         ZStack(alignment: .top) {
             // Map
             Map(position: $cameraPosition, selection: $selectedLocation) {
+                // User's current location (blue circle)
+                UserAnnotation()
+                
                 ForEach(viewModel.locations) { location in
                     Annotation(location.name, coordinate: location.coordinate, anchor: .bottom) {
                         PhotoPinView(
@@ -183,6 +268,27 @@ struct PhotoMapView: View {
                     }
                     
                     Spacer()
+                    
+                    // Center on my location button
+                    Button(action: {
+                        if let userLocation = locationManager.userLocation {
+                            withAnimation {
+                                cameraPosition = .region(
+                                    MKCoordinateRegion(
+                                        center: userLocation,
+                                        span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+                                    )
+                                )
+                            }
+                        }
+                    }) {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(locationManager.userLocation != nil ? Color(hex: "2DD4BF") : .secondary)
+                            .frame(width: 44, height: 44)
+                            .background(.ultraThinMaterial)
+                            .clipShape(Circle())
+                    }
                     
                     // Search button
                     Button(action: { /* Open search */ }) {
@@ -224,10 +330,14 @@ struct PhotoMapView: View {
             }
         }
         .sheet(isPresented: $showingDetail) {
-            if let location = selectedLocation {
-                LocationDetailView(location: location, weather: viewModel.sampleWeather)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+            if let location = selectedLocation,
+               let index = viewModel.locations.firstIndex(where: { $0.id == location.id }) {
+                LocationDetailView(
+                    location: $viewModel.locations[index],
+                    weather: viewModel.sampleWeather
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
         }
         .overlay(alignment: .bottom) {
@@ -376,7 +486,7 @@ struct LocationCalloutView: View {
 // MARK: - Location Detail View
 
 struct LocationDetailView: View {
-    let location: PhotoLocation
+    @Binding var location: PhotoLocation
     let weather: WeatherData
     
     @State private var selectedTab: DetailTab = .plan
@@ -396,9 +506,22 @@ struct LocationDetailView: View {
                     HStack(spacing: 32) {
                         ForEach(DetailTab.allCases, id: \.self) { tab in
                             Button(action: { selectedTab = tab }) {
-                                Text(tab.rawValue)
-                                    .font(.system(size: 16, weight: selectedTab == tab ? .semibold : .regular))
-                                    .foregroundColor(selectedTab == tab ? Color(hex: "2DD4BF") : .secondary)
+                                VStack(spacing: 4) {
+                                    Text(tab.rawValue)
+                                        .font(.system(size: 16, weight: selectedTab == tab ? .semibold : .regular))
+                                        .foregroundColor(selectedTab == tab ? Color(hex: "2DD4BF") : .secondary)
+                                    
+                                    // Tips count badge
+                                    if tab == .tips && !location.tips.isEmpty {
+                                        Text("\(location.tips.count)")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color(hex: "2DD4BF"))
+                                            .clipShape(Capsule())
+                                    }
+                                }
                             }
                         }
                     }
@@ -412,7 +535,7 @@ struct LocationDetailView: View {
                     case .plan:
                         PlanTabView(location: location, weather: weather)
                     case .tips:
-                        TipsTabView(location: location)
+                        TipsTabView(location: $location)
                     case .gear:
                         GearTabView(location: location)
                     }
@@ -564,13 +687,84 @@ struct PlanTabView: View {
 // MARK: - Tips Tab
 
 struct TipsTabView: View {
-    let location: PhotoLocation
+    @Binding var location: PhotoLocation
+    @State private var showingAddTipSheet = false
+    
+    // For this prototype, assume a simple current user
+    private let currentUserName = "Current User"
+    
+    // The original poster is the photographer of the primary photo
+    private var originalPosterName: String? {
+        location.primaryPhoto?.photographer
+    }
+    
+    // Check if current user can add tips
+    private var canAddTip: Bool {
+        currentUserName == originalPosterName
+    }
+    
+    // Tips sorted by createdAt descending (newest first)
+    private var sortedTips: [LocationTip] {
+        location.tips.sorted { $0.createdAt > $1.createdAt }
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            // Gear Section
+            // Header with Add Tip button
+            HStack {
+                Text("Photography Tips")
+                    .font(.system(size: 20, weight: .bold))
+                
+                Spacer()
+                
+                if canAddTip {
+                    Button(action: { showingAddTipSheet = true }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus.circle.fill")
+                            Text("Add Tip")
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(Color(hex: "2DD4BF"))
+                    }
+                }
+            }
+            
+            // Tips List or Empty State
+            if sortedTips.isEmpty {
+                // Empty state
+                VStack(spacing: 16) {
+                    Image(systemName: "lightbulb")
+                        .font(.system(size: 48))
+                        .foregroundColor(Color(hex: "2DD4BF").opacity(0.5))
+                    
+                    Text("No tips for this spot yet")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.primary)
+                    
+                    Text("The original poster can add tips to help others shoot here.")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+                .padding(.horizontal, 20)
+                .background(Color(.systemGray6))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else {
+                // Tips list
+                VStack(spacing: 12) {
+                    ForEach(sortedTips) { tip in
+                        LocationTipRow(tip: tip)
+                    }
+                }
+            }
+            
+            Divider()
+            
+            // Gear Section (kept from original)
             VStack(alignment: .leading, spacing: 16) {
-                Text("Gear")
+                Text("Gear Used")
                     .font(.system(size: 20, weight: .bold))
                 
                 if let photo = location.primaryPhoto {
@@ -627,12 +821,199 @@ struct TipsTabView: View {
             }
         }
         .padding(20)
+        .sheet(isPresented: $showingAddTipSheet) {
+            AddTipSheet(
+                authorName: currentUserName,
+                onSave: { newTip in
+                    location.tips.append(newTip)
+                }
+            )
+        }
     }
     
     private func formatCaptureDate(_ date: Date, timeOfDay: String) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "d MMMM yyyy"
         return "\(timeOfDay) on \(formatter.string(from: date))"
+    }
+}
+
+// MARK: - Location Tip Row
+
+struct LocationTipRow: View {
+    let tip: LocationTip
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Category tag (if present)
+            if let category = tip.category, !category.isEmpty {
+                Text(category)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Color(hex: "2DD4BF"))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(hex: "2DD4BF").opacity(0.15))
+                    .clipShape(Capsule())
+            }
+            
+            // Tip body
+            Text(tip.body)
+                .font(.system(size: 15))
+                .foregroundColor(.primary)
+                .lineSpacing(4)
+            
+            // Author and time
+            HStack(spacing: 4) {
+                Image(systemName: "person.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                
+                Text(tip.authorName)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.secondary)
+                
+                Text("•")
+                    .foregroundColor(.secondary)
+                
+                Text(relativeTimeString(from: tip.createdAt))
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+    
+    private func relativeTimeString(from date: Date) -> String {
+        let now = Date()
+        let components = Calendar.current.dateComponents([.minute, .hour, .day, .weekOfYear], from: date, to: now)
+        
+        if let weeks = components.weekOfYear, weeks > 0 {
+            return weeks == 1 ? "1w ago" : "\(weeks)w ago"
+        } else if let days = components.day, days > 0 {
+            return days == 1 ? "1d ago" : "\(days)d ago"
+        } else if let hours = components.hour, hours > 0 {
+            return hours == 1 ? "1h ago" : "\(hours)h ago"
+        } else if let minutes = components.minute, minutes > 0 {
+            return minutes == 1 ? "1m ago" : "\(minutes)m ago"
+        } else {
+            return "Just now"
+        }
+    }
+}
+
+// MARK: - Add Tip Sheet
+
+struct AddTipSheet: View {
+    let authorName: String
+    let onSave: (LocationTip) -> Void
+    
+    @Environment(\.dismiss) private var dismiss
+    @State private var tipBody: String = ""
+    @State private var category: String = ""
+    @FocusState private var isBodyFocused: Bool
+    
+    private var isValid: Bool {
+        !tipBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    // Tip body
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your Tip")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        
+                        TextEditor(text: $tipBody)
+                            .frame(minHeight: 120)
+                            .padding(12)
+                            .background(Color(.systemGray6))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .focused($isBodyFocused)
+                            .overlay(alignment: .topLeading) {
+                                if tipBody.isEmpty {
+                                    Text("Share photography tips, best angles, timing advice...")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(.secondary.opacity(0.5))
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 20)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                    }
+                    
+                    // Category (optional)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Category")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.secondary)
+                            
+                            Text("(Optional)")
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary.opacity(0.7))
+                        }
+                        
+                        TextField("e.g. Sunset, Night, Portraits", text: $category)
+                            .padding(14)
+                            .background(Color(.systemGray6))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        
+                        // Quick category suggestions
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(["Sunrise", "Sunset", "Golden Hour", "Night", "Portraits", "Landscape"], id: \.self) { suggestion in
+                                    Button(action: { category = suggestion }) {
+                                        Text(suggestion)
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundColor(category == suggestion ? .white : Color(hex: "2DD4BF"))
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(category == suggestion ? Color(hex: "2DD4BF") : Color(hex: "2DD4BF").opacity(0.15))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Add Photography Tip")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                    .foregroundColor(.secondary)
+                }
+                
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Save") {
+                        let newTip = LocationTip(
+                            authorName: authorName,
+                            body: tipBody.trimmingCharacters(in: .whitespacesAndNewlines),
+                            createdAt: Date(),
+                            category: category.isEmpty ? nil : category
+                        )
+                        onSave(newTip)
+                        dismiss()
+                    }
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(isValid ? Color(hex: "2DD4BF") : .secondary)
+                    .disabled(!isValid)
+                }
+            }
+            .onAppear {
+                isBodyFocused = true
+            }
+        }
     }
 }
 
@@ -1079,7 +1460,7 @@ class PhotoMapViewModel: ObservableObject {
     }
     
     private func loadSampleLocations() {
-        // Sample data - replace with your actual data source
+        // Sample data using actual asset images
         locations = [
             PhotoLocation(
                 name: "Lands End, San Francisco",
@@ -1087,9 +1468,9 @@ class PhotoMapViewModel: ObservableObject {
                 coordinate: CLLocationCoordinate2D(latitude: 37.7847, longitude: -122.5058),
                 photos: [
                     PhotoData(
-                        imageName: "GoldenGateBridgeViewpoint",
-                        photographer: "John Smith",
-                        dateCaptured: Date(),
+                        imageName: "Lands End",
+                        photographer: "Current User",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 7),
                         timeOfDay: "Late-Afternoon",
                         metadata: PhotoMetadata(
                             shutterSpeed: "1/125 sec",
@@ -1099,10 +1480,48 @@ class PhotoMapViewModel: ObservableObject {
                         ),
                         gear: GearInfo(
                             cameraBody: "Sony Alpha 7 III",
-                            cameraBodyImage: "SonyAlpha7III",
-                            lens: "Sony FE 70-200mm f/4 G OSS Lens",
-                            lensImage: "Sony70-200mm",
+                            cameraBodyImage: "SonyA7iii",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
                             accessories: ["Tripod", "Polarizing Filter", "Remote Shutter"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Golden Gate Bridge Vista",
+                        photographer: "Alex Rivera",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 14),
+                        timeOfDay: "Sunrise",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/250 sec",
+                            aperture: "f/8",
+                            focalLength: "24mm",
+                            iso: "200"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Canon EOS R5",
+                            cameraBodyImage: "EOS R5 Cannon",
+                            lens: "Canon RF 20mm f/1.8",
+                            lensImage: "RF20mm-F1",
+                            accessories: ["Tripod"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Marin Headlands",
+                        photographer: "Jordan Lee",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 21),
+                        timeOfDay: "Blue Hour",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "30 sec",
+                            aperture: "f/11",
+                            focalLength: "35mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A1",
+                            cameraBodyImage: "SonyA1",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["Tripod", "ND Filter"]
                         )
                     )
                 ],
@@ -1122,7 +1541,21 @@ class PhotoMapViewModel: ObservableObject {
                     description: "This photo was taken from Lands End. The area is easily accessible by car or public transit.",
                     parkingInfo: "Street parking available along Point Lobos Ave",
                     publicTransit: "Take the 38 Geary bus to the end of the line, then walk north."
-                )
+                ),
+                tips: [
+                    LocationTip(
+                        authorName: "Current User",
+                        body: "Best to arrive 30 minutes before sunset to get set up. The light changes quickly here!",
+                        createdAt: Date().addingTimeInterval(-3600 * 2),
+                        category: "Sunset"
+                    ),
+                    LocationTip(
+                        authorName: "Current User",
+                        body: "Bring a telephoto lens to compress the bridge with the city skyline. 150-200mm works great.",
+                        createdAt: Date().addingTimeInterval(-3600 * 24 * 3),
+                        category: "Landscape"
+                    )
+                ]
             ),
             PhotoLocation(
                 name: "Golden Gate Bridge Vista",
@@ -1130,9 +1563,9 @@ class PhotoMapViewModel: ObservableObject {
                 coordinate: CLLocationCoordinate2D(latitude: 37.8199, longitude: -122.4783),
                 photos: [
                     PhotoData(
-                        imageName: "GoldenGateBridgeVertical",
+                        imageName: "Golden Gate Bridge Vista",
                         photographer: "Jane Doe",
-                        dateCaptured: Date(),
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 5),
                         timeOfDay: "Sunrise",
                         metadata: PhotoMetadata(
                             shutterSpeed: "1/250 sec",
@@ -1142,10 +1575,48 @@ class PhotoMapViewModel: ObservableObject {
                         ),
                         gear: GearInfo(
                             cameraBody: "Canon EOS R5",
-                            cameraBodyImage: "CanonEOSR5",
-                            lens: "Canon RF 24-70mm f/2.8L IS USM",
-                            lensImage: "CanonRF20mm",
+                            cameraBodyImage: "EOS R5 Cannon",
+                            lens: "Canon RF 20mm f/1.8 STM",
+                            lensImage: "RF20mm-F1",
                             accessories: ["Tripod", "ND Filter"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Lands End",
+                        photographer: "Mike Chen",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 10),
+                        timeOfDay: "Golden Hour",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/320 sec",
+                            aperture: "f/5.6",
+                            focalLength: "70mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A7 III",
+                            cameraBodyImage: "SonyA7iii",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["Polarizer"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Baker Beach",
+                        photographer: "Sarah Kim",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 18),
+                        timeOfDay: "Sunset",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/60 sec",
+                            aperture: "f/11",
+                            focalLength: "16mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Canon EOS R6 Mark II",
+                            cameraBodyImage: "EOS R6 MKII",
+                            lens: "Canon RF 85mm f/1.4L",
+                            lensImage: "RF85mm-F1.4L",
+                            accessories: ["Tripod", "ND Grad"]
                         )
                     )
                 ],
@@ -1164,7 +1635,8 @@ class PhotoMapViewModel: ObservableObject {
                     description: "Battery Spencer offers one of the most iconic views of the Golden Gate Bridge.",
                     parkingInfo: "Limited parking at Battery Spencer",
                     publicTransit: "Take Golden Gate Transit bus 30 from downtown SF"
-                )
+                ),
+                tips: []
             ),
             PhotoLocation(
                 name: "Fisherman's Wharf",
@@ -1172,9 +1644,9 @@ class PhotoMapViewModel: ObservableObject {
                 coordinate: CLLocationCoordinate2D(latitude: 37.8080, longitude: -122.4177),
                 photos: [
                     PhotoData(
-                        imageName: "FishermansWharf",
+                        imageName: "Fisherman's Wharf ",
                         photographer: "Mike Wilson",
-                        dateCaptured: Date(),
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 3),
                         timeOfDay: "Golden Hour",
                         metadata: PhotoMetadata(
                             shutterSpeed: "1/500 sec",
@@ -1183,11 +1655,49 @@ class PhotoMapViewModel: ObservableObject {
                             iso: "400"
                         ),
                         gear: GearInfo(
-                            cameraBody: "Nikon Z6 II",
-                            cameraBodyImage: "SonyAlpha7III",
-                            lens: "Nikon Z 85mm f/1.8 S",
-                            lensImage: "CanonRF85mm",
+                            cameraBody: "Sony A6400",
+                            cameraBodyImage: "SonyA6400",
+                            lens: "Canon RF 85mm f/1.4L IS USM",
+                            lensImage: "RF85mm-F1.4L",
                             accessories: ["None required"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Presidio Overlook ",
+                        photographer: "Lisa Park",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 8),
+                        timeOfDay: "Afternoon",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/250 sec",
+                            aperture: "f/5.6",
+                            focalLength: "35mm",
+                            iso: "200"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A1",
+                            cameraBodyImage: "SonyA1",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["Polarizer"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Golden Gate Bridge Vista",
+                        photographer: "Tom Harris",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 15),
+                        timeOfDay: "Morning",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/320 sec",
+                            aperture: "f/8",
+                            focalLength: "24mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Canon EOS R5",
+                            cameraBodyImage: "EOS R5 Cannon",
+                            lens: "Canon RF 20mm f/1.8",
+                            lensImage: "RF20mm-F1",
+                            accessories: ["None"]
                         )
                     )
                 ],
@@ -1205,7 +1715,8 @@ class PhotoMapViewModel: ObservableObject {
                     description: "Located along the northern waterfront, Fisherman's Wharf is easily accessible.",
                     parkingInfo: "Multiple parking garages nearby",
                     publicTransit: "Take F-line streetcar or cable car Powell-Hyde line"
-                )
+                ),
+                tips: []
             ),
             PhotoLocation(
                 name: "Presidio Overlook",
@@ -1213,9 +1724,9 @@ class PhotoMapViewModel: ObservableObject {
                 coordinate: CLLocationCoordinate2D(latitude: 37.7989, longitude: -122.4662),
                 photos: [
                     PhotoData(
-                        imageName: "GoldenGateBridgeScenic",
+                        imageName: "Presidio Overlook ",
                         photographer: "Sarah Chen",
-                        dateCaptured: Date(),
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 4),
                         timeOfDay: "Late-Afternoon",
                         metadata: PhotoMetadata(
                             shutterSpeed: "1/320 sec",
@@ -1224,11 +1735,49 @@ class PhotoMapViewModel: ObservableObject {
                             iso: "100"
                         ),
                         gear: GearInfo(
-                            cameraBody: "Fujifilm X-T5",
-                            cameraBodyImage: "SonyAlpha7III",
-                            lens: "Fujifilm XF 23mm f/1.4 R LM WR",
-                            lensImage: "CanonRF20mm",
+                            cameraBody: "Sony A7 III",
+                            cameraBodyImage: "SonyA7iii",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
                             accessories: ["Polarizing filter"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Marin Headlands",
+                        photographer: "David Kim",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 12),
+                        timeOfDay: "Sunset",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/125 sec",
+                            aperture: "f/8",
+                            focalLength: "50mm",
+                            iso: "200"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Canon EOS R6 Mark II",
+                            cameraBodyImage: "EOS R6 MKII",
+                            lens: "Canon RF 85mm f/1.4L",
+                            lensImage: "RF85mm-F1.4L",
+                            accessories: ["Tripod"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Lands End",
+                        photographer: "Emma Wilson",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 20),
+                        timeOfDay: "Golden Hour",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/200 sec",
+                            aperture: "f/5.6",
+                            focalLength: "70mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A1",
+                            cameraBodyImage: "SonyA1",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["None"]
                         )
                     )
                 ],
@@ -1246,7 +1795,8 @@ class PhotoMapViewModel: ObservableObject {
                     description: "The Presidio offers numerous scenic overlooks with views of the bay and bridge.",
                     parkingInfo: "Free parking throughout the Presidio",
                     publicTransit: "PresidiGo shuttle runs throughout the park"
-                )
+                ),
+                tips: []
             ),
             PhotoLocation(
                 name: "Baker Beach",
@@ -1254,9 +1804,9 @@ class PhotoMapViewModel: ObservableObject {
                 coordinate: CLLocationCoordinate2D(latitude: 37.7936, longitude: -122.4836),
                 photos: [
                     PhotoData(
-                        imageName: "GoldenGateBridgeSunset",
+                        imageName: "Baker Beach",
                         photographer: "David Park",
-                        dateCaptured: Date(),
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 2),
                         timeOfDay: "Sunset",
                         metadata: PhotoMetadata(
                             shutterSpeed: "1/60 sec",
@@ -1265,11 +1815,49 @@ class PhotoMapViewModel: ObservableObject {
                             iso: "100"
                         ),
                         gear: GearInfo(
-                            cameraBody: "Sony Alpha 7R V",
-                            cameraBodyImage: "SonyAlpha7III",
-                            lens: "Sony FE 16-35mm f/2.8 GM",
-                            lensImage: "SonyLens70mm",
+                            cameraBody: "Sony A7 III",
+                            cameraBodyImage: "SonyA7iii",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
                             accessories: ["Tripod", "ND Grad filter", "Lens cloth for spray"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Golden Gate Bridge Vista",
+                        photographer: "Anna Lopez",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 9),
+                        timeOfDay: "Golden Hour",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/125 sec",
+                            aperture: "f/8",
+                            focalLength: "35mm",
+                            iso: "200"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Canon EOS R5",
+                            cameraBodyImage: "EOS R5 Cannon",
+                            lens: "Canon RF 20mm f/1.8",
+                            lensImage: "RF20mm-F1",
+                            accessories: ["Tripod"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Marin Headlands",
+                        photographer: "Chris Taylor",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 16),
+                        timeOfDay: "Blue Hour",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "15 sec",
+                            aperture: "f/11",
+                            focalLength: "24mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A1",
+                            cameraBodyImage: "SonyA1",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["Sturdy tripod", "Remote trigger"]
                         )
                     )
                 ],
@@ -1288,7 +1876,8 @@ class PhotoMapViewModel: ObservableObject {
                     description: "Baker Beach provides a unique ground-level perspective of the Golden Gate Bridge.",
                     parkingInfo: "Free parking lot at the beach",
                     publicTransit: "Take bus 29 Sunset to Bowley St & Gibson Rd"
-                )
+                ),
+                tips: []
             ),
             PhotoLocation(
                 name: "Marin Headlands",
@@ -1296,9 +1885,9 @@ class PhotoMapViewModel: ObservableObject {
                 coordinate: CLLocationCoordinate2D(latitude: 37.8270, longitude: -122.4994),
                 photos: [
                     PhotoData(
-                        imageName: "GoldenGateBridgeBlueHour",
+                        imageName: "Marin Headlands",
                         photographer: "Emily Torres",
-                        dateCaptured: Date(),
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 1),
                         timeOfDay: "Blue Hour",
                         metadata: PhotoMetadata(
                             shutterSpeed: "30 sec",
@@ -1308,10 +1897,48 @@ class PhotoMapViewModel: ObservableObject {
                         ),
                         gear: GearInfo(
                             cameraBody: "Canon EOS R6 Mark II",
-                            cameraBodyImage: "CanonEOSR6MarkII",
-                            lens: "Canon RF 15-35mm f/2.8L IS USM",
-                            lensImage: "CanonRF20mm",
+                            cameraBodyImage: "EOS R6 MKII",
+                            lens: "Canon RF 20mm f/1.8 STM",
+                            lensImage: "RF20mm-F1",
                             accessories: ["Sturdy tripod", "Remote trigger", "Headlamp"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Golden Gate Bridge Vista",
+                        photographer: "Kevin Nguyen",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 6),
+                        timeOfDay: "Sunrise",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/250 sec",
+                            aperture: "f/11",
+                            focalLength: "35mm",
+                            iso: "200"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A7 III",
+                            cameraBodyImage: "SonyA7iii",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["Tripod", "ND Filter"]
+                        )
+                    ),
+                    PhotoData(
+                        imageName: "Lands End",
+                        photographer: "Rachel Green",
+                        dateCaptured: Date().addingTimeInterval(-3600 * 24 * 13),
+                        timeOfDay: "Late-Afternoon",
+                        metadata: PhotoMetadata(
+                            shutterSpeed: "1/160 sec",
+                            aperture: "f/8",
+                            focalLength: "50mm",
+                            iso: "100"
+                        ),
+                        gear: GearInfo(
+                            cameraBody: "Sony A1",
+                            cameraBodyImage: "SonyA1",
+                            lens: "Sony FE 28-70mm f/2 GM",
+                            lensImage: "28-70mm F2 GM",
+                            accessories: ["Polarizer"]
                         )
                     )
                 ],
@@ -1331,7 +1958,8 @@ class PhotoMapViewModel: ObservableObject {
                     description: "Cross the Golden Gate Bridge and take the first exit to Marin Headlands.",
                     parkingInfo: "Parking at various viewpoints along Conzelman Road",
                     publicTransit: "Limited transit options; car recommended"
-                )
+                ),
+                tips: []
             )
         ]
     }
