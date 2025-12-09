@@ -10,6 +10,30 @@ import MapKit
 import CoreLocation
 import Combine
 
+import FirebaseCore
+
+class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
+        FirebaseApp.configure()
+        return true
+    }
+}
+
+
+struct PictourApp: App {
+    // connect AppDelegate
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+    }
+}
+
+
+
 struct MainTabView: View {
     @State private var selectedTab: Tab = .explore
     @StateObject private var postsStore = UserPostsStore.shared

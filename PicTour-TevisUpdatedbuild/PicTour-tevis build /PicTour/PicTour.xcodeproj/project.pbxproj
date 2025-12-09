@@ -6,7 +6,15 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B38C000D2EE7951C00E9F17A /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = B38C000C2EE7951C00E9F17A /* GoogleService-Info.plist */; };
+		B38C00102EE796E400E9F17A /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B38C000F2EE796E400E9F17A /* FirebaseAuth */; };
+		B38C00122EE796E400E9F17A /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = B38C00112EE796E400E9F17A /* FirebaseFirestore */; };
+		B38C00142EE796E400E9F17A /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = B38C00132EE796E400E9F17A /* FirebaseStorage */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
+		B38C000C2EE7951C00E9F17A /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		DCD2D22C2EE1068A006E08F6 /* PicTour.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PicTour.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -23,6 +31,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B38C00102EE796E400E9F17A /* FirebaseAuth in Frameworks */,
+				B38C00122EE796E400E9F17A /* FirebaseFirestore in Frameworks */,
+				B38C00142EE796E400E9F17A /* FirebaseStorage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -34,6 +45,7 @@
 			children = (
 				DCD2D22E2EE1068A006E08F6 /* PicTour */,
 				DCD2D22D2EE1068A006E08F6 /* Products */,
+				B38C000C2EE7951C00E9F17A /* GoogleService-Info.plist */,
 			);
 			sourceTree = "<group>";
 		};
@@ -65,6 +77,9 @@
 			);
 			name = PicTour;
 			packageProductDependencies = (
+				B38C000F2EE796E400E9F17A /* FirebaseAuth */,
+				B38C00112EE796E400E9F17A /* FirebaseFirestore */,
+				B38C00132EE796E400E9F17A /* FirebaseStorage */,
 			);
 			productName = PicTour;
 			productReference = DCD2D22C2EE1068A006E08F6 /* PicTour.app */;
@@ -94,6 +109,9 @@
 			);
 			mainGroup = DCD2D2232EE1068A006E08F6;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B38C000E2EE796E400E9F17A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = DCD2D22D2EE1068A006E08F6 /* Products */;
 			projectDirPath = "";
@@ -109,6 +127,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B38C000D2EE7951C00E9F17A /* GoogleService-Info.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -332,6 +351,35 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B38C000E2EE796E400E9F17A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.6.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B38C000F2EE796E400E9F17A /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B38C000E2EE796E400E9F17A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		B38C00112EE796E400E9F17A /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B38C000E2EE796E400E9F17A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		B38C00132EE796E400E9F17A /* FirebaseStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B38C000E2EE796E400E9F17A /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseStorage;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = DCD2D2242EE1068A006E08F6 /* Project object */;
 }
